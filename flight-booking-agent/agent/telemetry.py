@@ -47,7 +47,7 @@ def configure_logging() -> None:
 
 
 def init_telemetry(app: Any) -> None:
-    endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
+    endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:14317")
     resource = Resource.create({"service.name": "flight-booking-agent"})
 
     provider = TracerProvider(resource=resource)

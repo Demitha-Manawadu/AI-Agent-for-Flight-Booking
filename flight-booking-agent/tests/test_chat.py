@@ -73,6 +73,15 @@ def test_chat_injected_failure_emits_rca_event(monkeypatch) -> None:
     assert "hold_seat" in body["final_outcome"]["message"]
 
     assert captured["url"] == "http://localhost:8088/v1/incidents/events"
+    assert captured["json"]["environment"] == "local"
+    assert captured["json"]["service"] == "flight-booking-agent"
     assert captured["json"]["event_type"] == "tool_call_error"
+    assert captured["json"]["severity"] == "error"
+    assert captured["json"]["tags"] == ["agent", "runtime", "flight-booking"]
     assert captured["json"]["payload"]["tool_name"] == "hold_seat_tool"
     assert captured["json"]["payload"]["error_type"] == "upstream_timeout"
+    assert "Timed out while reserving seat" in captured["json"]["payload"]["error"]
+    assert captured["json"]["payload"]["dependencies"] == ["sim-flight-provider"]
+    assert captured["json"]["payload"]["code_symbol"] == "agent/tools.py:hold_seat_tool"
+    assert captured["json"]["payload"]["repo_path"] == "/work/target-repos/flight-booking-agent"
+    assert "repo_id" in captured["json"]["payload"]

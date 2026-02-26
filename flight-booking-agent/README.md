@@ -1,112 +1,90 @@
 ﻿# flight-booking-agent
 
-Production-style FastAPI agent that creates an explicit flight-booking plan, executes tools step-by-step, and emits RCA healer-compatible incident events on failures.
+FastAPI flight-booking agent with explicit plan execution and RCA healer-compatible incident emission.
 
-## Project structure
+## What is implemented
 
-```text
-flight-booking-agent/
-  agent/
-    __init__.py
-    app.py
-    models.py
-    orchestrator.py
-    rca_client.py
-    telemetry.py
-    tools.py
-  tests/
-    test_chat.py
-  .env.example
-  requirements.txt
-  README.md
-```
+- `POST /chat` request format:
+  - `message`, `session_id`, `user_id`, `user_name`
+- Plan and step execution:
+  - `search_flights -> select_flight -> hold_seat -> confirm_booking`
+- Deterministic fault injection via env vars:
+  - `INJECT_SEARCH_TOOL_SCHEMA_MISMATCH`
+  - `INJECT_UPSTREAM_TIMEOUT`
+  - `INJECT_RUNTIME_EXCEPTION`
+- RCA incident event emission to:
+  - `http://localhost:8088/v1/incidents/events`
+- Structured JSON logs with:
+  - `trace_id`, `span_id`, `incident_id`, `session_id`, `user_id`, `step`, `tool_name`
+- OTel tracing:
+  - `service.name=flight-booking-agent`
+  - exporter endpoint from `OTEL_EXPORTER_OTLP_ENDPOINT` (default `http://localhost:14317`)
 
-## Requirements
+## Setup (PowerShell)
 
-- Python 3.11+
-- Optional local RCA listener at `http://localhost:8088`
-- Optional OTEL collector at `http://localhost:4317`
-
-## Setup
-
-```bash
+```powershell
+cd C:\Users\demit\Desktop\AI-Agent-for-Flight-Booking\flight-booking-agent
 python -m venv .venv
-# Windows PowerShell
 .\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-## Run
+## Run with RCA stack settings (PowerShell)
 
-```bash
-uvicorn agent.app:app --host 0.0.0.0 --port 8000 --reload
+```powershell
+$env:OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:14317"
+$env:RCA_EVENTS_URL="http://localhost:8088/v1/incidents/events"
+$env:REPO_ID="your-github-owner/flight-booking-agent"
+
+$env:INJECT_SEARCH_TOOL_SCHEMA_MISMATCH="false"
+$env:INJECT_UPSTREAM_TIMEOUT="false"
+$env:INJECT_RUNTIME_EXCEPTION="false"
+
+python -m uvicorn agent.app:app --host 0.0.0.0 --port 9099
 ```
 
-## API
+## Trigger success (PowerShell)
 
-### `POST /chat`
-
-Request body:
-
-```json
-{
-  "message": "book me a flight from NYC to SFO tomorrow morning",
-  "session_id": "demo-1",
-  "user_id": "u-1",
-  "user_name": "Demo User"
-}
+```powershell
+curl -X POST http://localhost:9099/chat `
+  -H "Content-Type: application/json" `
+  -d '{"message":"book me a flight from NYC to SFO tomorrow morning","session_id":"demo-1","user_id":"u1","user_name":"Demo"}'
 ```
 
-Response includes:
+## Trigger failure for RCA diagnose (PowerShell)
 
-- `parsed_intent`
-- `plan` (explicit array of steps)
-- `step_results` (one result per executed step)
-- `final_outcome` (`success` or `failure`)
+In the server terminal, stop and restart with one injector enabled:
 
-## Fault injection flags
-
-Set as env vars:
-
-- `INJECT_SEARCH_TOOL_SCHEMA_MISMATCH=true|false`
-- `INJECT_UPSTREAM_TIMEOUT=true|false`
-- `INJECT_RUNTIME_EXCEPTION=true|false`
-
-## Example: success
-
-```bash
-curl -X POST http://localhost:8000/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "message": "book me a flight from NYC to SFO tomorrow morning",
-    "session_id": "demo-1",
-    "user_id": "u-1",
-    "user_name": "Demo User"
-  }'
+```powershell
+$env:INJECT_RUNTIME_EXCEPTION="true"
+python -m uvicorn agent.app:app --host 0.0.0.0 --port 9099
 ```
 
-## Example: injected failure + RCA incident
+Then call:
 
-```bash
-# PowerShell
-$env:INJECT_UPSTREAM_TIMEOUT="true"
-
-curl -X POST http://localhost:8000/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "message": "book me a flight from NYC to SFO tomorrow morning",
-    "session_id": "demo-fail",
-    "user_id": "u-9",
-    "user_name": "Failure Demo"
-  }'
+```powershell
+curl -X POST http://localhost:9099/chat `
+  -H "Content-Type: application/json" `
+  -d '{"message":"book me a flight from NYC to SFO tomorrow morning","session_id":"fail-1","user_id":"u1","user_name":"Demo"}'
 ```
 
-On failure, the agent posts incident events to:
+## Quick integration check command (PowerShell)
 
-- `POST http://localhost:8088/v1/incidents/events`
+This command posts one synthetic incident directly to RCA ingestion. `2xx` means ingestion endpoint is reachable.
 
-## Test
+```powershell
+curl -X POST http://localhost:8088/v1/incidents/events `
+  -H "Content-Type: application/json" `
+  -d '{"incident_id":"ping-rca-1","environment":"local","service":"flight-booking-agent","event_type":"tool_call_error","severity":"error","trace_id":"00000000000000000000000000000000","span_id":"0000000000000000","tags":["agent","runtime","flight-booking"],"payload":{"tool_name":"health_check","error_type":"synthetic","error":"connectivity check","dependencies":["sim-flight-provider"],"code_symbol":"agent/tools.py:search_flights_tool","repo_path":"/work/target-repos/flight-booking-agent","repo_id":"your-github-owner/flight-booking-agent"}}'
+```
 
-```bash
-pytest -q
+RCA UI:
+
+- `http://localhost:8093/ui/healing`
+
+## Tests
+
+```powershell
+python -m pytest -q
 ```
